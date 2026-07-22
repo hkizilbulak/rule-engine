@@ -1,0 +1,164 @@
+### ==========================================
+### RULE ENGINE - Örnek HTTP İstekleri
+### VS Code REST Client eklentisi ile çalışır
+### ==========================================
+
+@baseUrl = http://localhost:8080
+
+### Health Check
+GET {{baseUrl}}/healthcheck
+
+###
+
+### Kural Listesi
+GET {{baseUrl}}/api/v1/campaigns/rules
+
+###
+
+### Kural Cache'ini Yenile
+GET {{baseUrl}}/api/v1/campaigns/rules/reload
+
+###
+
+### Yeni Kural Oluştur
+POST {{baseUrl}}/api/v1/campaigns/rules
+Content-Type: application/json
+
+{
+  "shortDescription": "Masterpass Kampanyası",
+  "description": "Masterpass 4000 TL üzeri 300 TL indirim",
+  "version": 1,
+  "rule": "rule MasterpassCampaign \"Masterpass Kampanyasi 2025\" salience 300 {\n    when\n        request.PaymentType == \"MASTERPASS\" && request.TotalAmount >= 4000\n    then\n        response.AddCampaign(5, \"Masterpass Kampanyası\", \"Masterpass ile ödemede 4000 TL üzeri 300 TL indirim\", 0);\n        response.AddAction(5, 100, \"AmountDiscount\", \"amount\", \"300\", \"companyId\", \"161200\");\n        Retract(\"MasterpassCampaign\");\n}",
+  "validityStartDate": "2025-11-01T00:00:00Z",
+  "validityFinishDate": "2099-11-15T23:59:59Z"
+}
+
+###
+
+### Kural Güncelle (id=1)
+PUT {{baseUrl}}/api/v1/campaigns/rules/1
+Content-Type: application/json
+
+{
+  "shortDescription": "Masterpass Kampanyası v2",
+  "description": "Masterpass debit karta 250 TL üzeri %15 indirim",
+  "version": 2,
+  "rule": "rule MasterpassCampaign1 \"Masterpass Kampanyasi Debit v2\" salience 300 {\n    when\n        request.Card.Type == \"DEBIT\" && request.TotalAmount > 250.00\n    then\n        response.AddCampaign(1, \"Masterpass Kampanyası\", \"Masterpass debit karta 250 TL üzeri %15 indirim\", 0);\n        response.AddAction(1, 100, \"PercentDiscount\", \"percent\", \"15\", \"companyId\", \"1234\");\n        Retract(\"MasterpassCampaign1\");\n}",
+  "validityStartDate": "2024-01-01T00:00:00Z",
+  "validityFinishDate": "2099-12-31T23:59:59Z"
+}
+
+###
+
+### Kural Sil (id=2)
+DELETE {{baseUrl}}/api/v1/campaigns/rules/2
+
+###
+
+### ==========================================
+### CHECK - Kampanya Kontrol İstekleri
+### ==========================================
+
+### DEBIT kart ile 300 TL ödeme → MasterpassCampaign1 + AmountCampaign1 tetiklenmeli
+POST {{baseUrl}}/api/v1/campaigns/check
+Content-Type: application/json
+
+{
+  "hash": "abc123",
+  "phone": "5551234567",
+  "categories": ["Elektronik", "Giyim"],
+  "posProviderType": "ONLINE",
+  "totalAmount": 300.00,
+  "paymentType": "CREDIT_CARD",
+  "card": {
+    "brand": "Masterpass",
+    "business": false,
+    "type": "DEBIT",
+    "schema": "MASTERCARD",
+    "issuer": "Akbank",
+    "country": "TR",
+    "binNumber": "512754"
+  },
+  "usedCampaigns": []
+}
+
+###
+
+### CREDIT kart ile 100 TL ödeme → Hiç kampanya tetiklenmemeli (tutar < 250)
+POST {{baseUrl}}/api/v1/campaigns/check
+Content-Type: application/json
+
+{
+  "hash": "def456",
+  "phone": "5559876543",
+  "categories": ["Süpermarket"],
+  "posProviderType": "POS",
+  "totalAmount": 100.00,
+  "paymentType": "CREDIT_CARD",
+  "card": {
+    "brand": "Bonus",
+    "business": false,
+    "type": "CREDIT",
+    "schema": "VISA",
+    "issuer": "Garanti",
+    "country": "TR",
+    "binNumber": "411111"
+  },
+  "usedCampaigns": []
+}
+
+###
+
+### MASTERPASS ile 5000 TL ödeme → Masterpass kampanyası tetiklenmeli
+POST {{baseUrl}}/api/v1/campaigns/check
+Content-Type: application/json
+
+{
+  "hash": "ghi789",
+  "phone": "5323334455",
+  "categories": ["Elektronik"],
+  "posProviderType": "ONLINE",
+  "totalAmount": 5000.00,
+  "paymentType": "MASTERPASS",
+  "card": {
+    "brand": "Masterpass",
+    "business": false,
+    "type": "CREDIT",
+    "schema": "MASTERCARD",
+    "issuer": "İşbank",
+    "country": "TR",
+    "binNumber": "512754"
+  },
+  "usedCampaigns": []
+}
+
+###
+
+### Daha önce kullanılmış kampanya ile tekrar istek → UsedCount kontrolü
+POST {{baseUrl}}/api/v1/campaigns/check
+Content-Type: application/json
+
+{
+  "hash": "jkl000",
+  "phone": "5321112233",
+  "categories": ["Giyim"],
+  "posProviderType": "ONLINE",
+  "totalAmount": 300.00,
+  "paymentType": "CREDIT_CARD",
+  "card": {
+    "brand": "Bonus",
+    "business": false,
+    "type": "DEBIT",
+    "schema": "MASTERCARD",
+    "issuer": "Akbank",
+    "country": "TR",
+    "binNumber": "524347"
+  },
+  "usedCampaigns": [
+    {
+      "id": 1,
+      "name": "Masterpass Kampanyası",
+      "usedTime": "2025-11-01T10:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+version: '3.8'
+
+networks:
+  rule-engine-net:
+    driver: bridge
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: rule-engine-postgres
+    environment:
+      POSTGRES_USER: usr_payment_rule_engine
+      POSTGRES_PASSWORD: "123"
+      POSTGRES_DB: db_payment_rule_engine
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U usr_payment_rule_engine -d db_payment_rule_engine"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rule-engine-net
+
+  liquibase:
+    image: liquibase/liquibase:4.27
+    container_name: rule-engine-liquibase
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./db/liquibase/changelog:/liquibase/changelog
+    command: >
+      --url=jdbc:postgresql://postgres:5432/db_payment_rule_engine
+      --username=usr_payment_rule_engine
+      --password=123
+      --changeLogFile=changelog/db.changelog-master.yaml
+      update
+    networks:
+      - rule-engine-net
+
+  app:
+    image: rule-engine:latest
+    container_name: rule-engine-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      liquibase:
+        condition: service_completed_successfully
+    environment:
+      ACTIVE_PROFILE: DOCKER
+      DOCKER_APP-SERVER.PORT: ":8080"
+      DOCKER_POSTGRE.HOST: postgres
+      DOCKER_POSTGRE.PORT: "5432"
+      DOCKER_POSTGRE.UN: usr_payment_rule_engine
+      DOCKER_POSTGRE.PW: "123"
+      DOCKER_POSTGRE.NAME: db_payment_rule_engine
+      DOCKER_POSTGRE.TABLE-PREFIX: "sch_payment_rule_engine."
+      DOCKER_CAMPAIGN.RULE-GROUP-NAME: prepayment-instant-campaigns
+      DOCKER_CAMPAIGN.VERSION: "0"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: on-failure
+    networks:
+      - rule-engine-net
+
+volumes:
+  postgres_data:
